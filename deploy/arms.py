@@ -81,6 +81,19 @@ def preset(name: str) -> dict:
         a["io"]["out_dir"] = str(REPO / "runs" / "F_p16_1p5m_10ep")
         return a
 
+    if n in ("p16_5090", "p16s"):
+        # The same run, continued on a rented 5090 (32 GB): identical LR groups and
+        # schedule, larger batch. The arm NAME stays F_p16_1p24m_local so the HF
+        # checkpoint is found and metrics/curve continue in one run instead of forking.
+        #
+        # 160 images / 24k tokens is ~1.6x the 16 GB setting (which peaked ~13 GB of
+        # 15.9). Doubling the token budget on a 32 GB card looked risky for a paid
+        # box, so this leaves headroom; raise it once a real peak-memory number exists.
+        a = preset("p16_local")
+        a["batch"].update(max_images=160, batch_tokens=24576, num_workers=8)
+        a["io"].update(out_dir=str(REPO / "runs" / "F_p16_1p24m_local"), device="cuda:0")
+        return a
+
     if n in ("p16_local", "p16l"):
         # same arm as p16, but on this machine: the 1.24M manifest built from the
         # local extraction, dev = 2,400 real-world lines.

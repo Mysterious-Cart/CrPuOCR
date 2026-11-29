@@ -588,6 +588,11 @@ def evaluate_greedy(
 # ------------------------------------------------------------------ checkpoints
 
 
+# Filled in main() once the CLI is parsed; recorded in every checkpoint so a resume
+# onto different hardware can tell whether `step` still means the same position.
+_BATCH_GEOMETRY: dict = {}
+
+
 def save_checkpoint(
     path: Path, model: CrPuOCR, cfg: Config, epoch: int, val_cer: float,
     optimizer: torch.optim.Optimizer | None = None,
@@ -614,6 +619,9 @@ def save_checkpoint(
         "epoch": epoch,
         "val_cer": val_cer,
         "step": step,
+        # Batch geometry, so a resume onto different hardware knows whether `step`
+        # still refers to the same position (a bigger batch means fewer batches).
+        "batch_geometry": _BATCH_GEOMETRY,
     }
     if optimizer is not None:
         payload["optimizer_state_dict"] = optimizer.state_dict()
@@ -852,6 +860,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    _BATCH_GEOMETRY.update(max_images=int(args.max_images),
+                           batch_tokens=int(args.batch_tokens))
     cfg = load_config(args.config)
     if getattr(args, "patch_size", 0):
         cfg.model.patch_size = int(args.patch_size)
@@ -1099,6 +1109,14 @@ def main(argv: list[str] | None = None) -> int:
         best_cer = float(ck.get("val_cer", float("inf")))
         step_in_epoch = int(ck.get("step", 0) or 0)
         start_step = step_in_epoch
+        # A checkpoint taken at 96 images/16k tokens cannot say "step 21000" on a card
+        # running 160 images/24k tokens — that epoch has far fewer batches and islice
+        # would skip past the end, training nothing while burning a paid hour.
+        geom_ck = ck.get("batch_geometry") or {}
+        if geom_ck and _BATCH_GEOMETRY and geom_ck != _BATCH_GEOMETRY:
+            log(f"  batch geometry changed {geom_ck} -> {_BATCH_GEOMETRY}")
+            log(f"  restarting epoch {start_epoch + 1} from batch 0 (weights + Adam kept)")
+            start_step = 0
         log(f"  RESUMED from {args.resume}: epoch {start_epoch + 1}/{epochs}, "
             f"step {step_in_epoch}, best dev CER {best_cer:.4f}, optimizer state "
             f"{'restored' if ck.get('optimizer_state_dict') else 'MISSING'}")
@@ -1116,6 +1134,20 @@ def main(argv: list[str] | None = None) -> int:
             g["lr"] = lr * g.get("lr_scale", 1.0)
         if hasattr(train_loader.batch_sampler, "set_epoch"):
             train_loader.batch_sampler.set_epoch(epoch)
+
+        # Belt-and-braces: checkpoints written before batch_geometry existed cannot say
+        # whether their step is still valid, so clamp against the real batch count.
+        if start_step:
+            try:
+                # TokenBudgetBatchSampler has no __len__, so count the real batches.
+                # Only runs on resume, and pure grouping costs a couple of seconds.
+                _n_batches = sum(1 for _ in train_loader.batch_sampler)
+            except Exception:  # noqa: BLE001
+                _n_batches = 0
+            if _n_batches and start_step >= _n_batches:
+                log(f"  WARNING: resume step {start_step} >= {_n_batches} batches in this "
+                    f"epoch (batch geometry differs); restarting the epoch at batch 0")
+                start_step = 0
 
         # Freeze-then-unfreeze schedule: hold the decoder still while the encoder and
         # cross-attention adapt to the new memory statistics, then let it move.
