@@ -1,16 +1,16 @@
 # --- large / generated, never commit ---
 .venv/
-runs/
-work/
-app/
-label-studio/
+/runs/
+/work/
+/app/
+/label-studio/
 parts.*/
-data/
+/data/
 *.pth
 *.pt
 *.ckpt
 *.log
-logs/
+/logs/
 nohup.out
 
 # --- caches ---
