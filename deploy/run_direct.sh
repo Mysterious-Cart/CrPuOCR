@@ -2,11 +2,10 @@
 # Pull CrPuOCR and train it directly on a fresh Linux GPU box (no Docker).
 #
 #   bash run_direct.sh                 # full: deps, corpus, manifests, resume, train
-#   bash run_direct.sh --skip-data     # data already in place
+#   bash run_direct.sh --skip-data     # corpus already in place
 #
-# Expects: python3 with torch already able to see the GPU. If the box runs the
-# pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime image, torch is already there and
-# the only pip work is four small packages.
+# Expects a GPU with torch working, e.g. the pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime
+# image, where the only pip work is four small packages.
 #
 # Note: --compile is deliberately NOT passed. Inductor currently dies on real batches
 # with "AttributeError: type object 'TensorReferenceAnalysis' has no attribute
@@ -21,11 +20,20 @@ HF_CKPT_FILE="F_p16_1p24m_local/last.pth"
 RUN_NAME="F_p16_1p24m_local"
 N_TRAIN=1236800
 MAX_TOKENS=512
-
 SKIP_DATA=0
 if [ "${1:-}" = "--skip-data" ]; then SKIP_DATA=1; fi
 
+# Minimal images ship python3 only, so never assume `python` exists.
+if [ -n "${PYTHON:-}" ]; then PY="$PYTHON"
+elif command -v python >/dev/null 2>&1; then PY=python
+elif command -v python3 >/dev/null 2>&1; then PY=python3
+else echo "no python interpreter on PATH" >&2; exit 1
+fi
+
 log() { printf '\n=== %s ===\n' "$*"; }
+
+log "0/6 interpreter"
+echo "$PY -> $("$PY" -V 2>&1)"
 
 log "1/6 clone"
 if [ -d "$WORK/.git" ]; then
@@ -36,43 +44,45 @@ fi
 git -C "$WORK" rev-parse --short HEAD
 
 log "2/6 dependencies"
-python -c "import torch" 2>/dev/null || {
+if ! "$PY" -c "import torch" 2>/dev/null; then
     echo "torch missing: installing (slow; a pytorch image avoids this)"
-    python -m pip install --break-system-packages torch torchvision \
+    "$PY" -m pip install --break-system-packages torch torchvision \
         --index-url https://download.pytorch.org/whl/cu128
-}
-python -m pip install -q --break-system-packages huggingface_hub pillow pyyaml numpy
-python -c "import torch;print('torch',torch.__version__,'cuda',torch.cuda.is_available(),torch.cuda.get_device_name(0))"
+fi
+"$PY" -m pip install -q --break-system-packages huggingface_hub pillow pyyaml numpy
+"$PY" -c "import torch;print('torch',torch.__version__,'cuda',torch.cuda.is_available(),torch.cuda.get_device_name(0))"
 
 log "3/6 hugging face token"
-if [ ! -s "$HOME/.cache/huggingface/token" ]; then
-    echo "No HF token at ~/.cache/huggingface/token — the corpus and checkpoint repos"
-    echo "are private. Copy your token there, or run: huggingface-cli login"
+TOKEN_FILE="$HOME/.cache/huggingface/token"
+if [ ! -s "$TOKEN_FILE" ]; then
+    echo "No token at $TOKEN_FILE - the corpus and checkpoint repos are private."
+    echo "Create it first:  mkdir -p ~/.cache/huggingface && printf '%s' '<your-hf-token>' > $TOKEN_FILE"
     exit 1
 fi
 
+cd "$WORK"
+
 if [ "$SKIP_DATA" = "0" ]; then
     log "4/6 corpus (~37 GB)"
-    mkdir -p "$WORK/work/data"
-    cd "$WORK"
-    HF_HUB_DISABLE_XET=1 python - <<'PY'
+    mkdir -p work/data
+    HF_HUB_DISABLE_XET=1 "$PY" - <<'PYCODE'
 from huggingface_hub import snapshot_download
 print(snapshot_download(
     repo_id="Mysterious-Cart/crpucocr-khmer-1p5m", repo_type="dataset",
     local_dir="work/data",
     allow_patterns=["corpus.tar.part-*", "train.tsv", "eval_real.tsv", "SHA256SUMS"]))
-PY
+PYCODE
     # HF serves truncated LFS blobs occasionally and snapshot_download does not notice
-    python deploy/verify_corpus.py work/data --repo "Mysterious-Cart/crpucocr-khmer-1p5m"
+    "$PY" deploy/verify_corpus.py work/data --repo "$HF_CORPUS"
     ( cd work/data && cat corpus.tar.part-* | tar -xf - && echo EXTRACT-OK )
     ( cd work/data && rm -f corpus.tar.part-* )
 
     log "5/6 manifests"
-    python scripts/build_token_bounded_manifest.py \
+    "$PY" scripts/build_token_bounded_manifest.py \
         --source work/data/train.tsv --out work/data/train_b.tsv \
         --n "$N_TRAIN" --max-tokens "$MAX_TOKENS" --root work/data \
         --no-header --candidates 2000000
-    python scripts/build_token_bounded_manifest.py \
+    "$PY" scripts/build_token_bounded_manifest.py \
         --source work/data/eval_real.tsv --out work/data/dev_b.tsv \
         --n 2400 --max-tokens "$MAX_TOKENS" --root work/data \
         --no-header --candidates 9600
@@ -80,27 +90,32 @@ PY
 fi
 
 log "6/6 checkpoint + train"
-cd "$WORK"
 mkdir -p "runs/$RUN_NAME"
 if [ ! -s "runs/$RUN_NAME/last.pth" ]; then
-    curl -sSL --max-time 900 \
-        -H "Authorization: Bearer $(cat "$HOME/.cache/huggingface/token")" \
+    # Private HF repo: read the token into a variable first, so the curl header never
+    # has to inline a command substitution.
+    HF_TOKEN_VALUE="$(cat "$TOKEN_FILE")"
+    curl -sSL --max-time 900 -H "Authorization: Bearer ${HF_TOKEN_VALUE}" \
         -o "runs/$RUN_NAME/last.pth" \
         "https://huggingface.co/$HF_CKPT/resolve/main/$HF_CKPT_FILE"
+    unset HF_TOKEN_VALUE
 fi
 ls -l "runs/$RUN_NAME/last.pth"
 
 RESUME=()
-if [ -s "runs/$RUN_NAME/last.pth" ]; then RESUME=(--resume "runs/$RUN_NAME/last.pth"); fi
-
-# The Netra decoder warm start only matters for a fresh run; when resuming, the
-# checkpoint already carries trained decoder weights.
+if [ -s "runs/$RUN_NAME/last.pth" ]; then
+    RESUME=(--resume "runs/$RUN_NAME/last.pth")
+fi
+# The Netra warm start only matters for a fresh run; a checkpoint already carries
+# trained decoder weights.
 INIT=()
-if [ -s netra_best.pth ]; then INIT=(--init-decoder netra_best.pth); fi
+if [ -s netra_best.pth ]; then
+    INIT=(--init-decoder netra_best.pth)
+fi
 
-# Same LR groups / schedule as the local run; batch raised for a 32 GB card.
-# epoch 5 is re-run because the batch geometry changed (the trainer detects this).
-python scripts/train.py \
+# Same LR groups and schedule as the local run; batch raised for a 32 GB card.
+# The epoch in flight re-runs because the batch geometry changed (trainer detects it).
+"$PY" scripts/train.py \
     --train-manifest work/data/train_b.tsv \
     --dev-manifest work/data/dev_b.tsv \
     --epochs 20 --warmup-epochs 2 --scheduler cosine --min-lr 1e-06 \
