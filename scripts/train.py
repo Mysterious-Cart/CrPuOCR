@@ -966,7 +966,12 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 import torch as _t
                 candidate = _t.compile(model, mode=getattr(args, "compile_mode", "default"))
-                _img = _t.randn(3, 64, 256, device=device)
+                # Grayscale, not RGB: patchify.proj is a [d, 1, p, p] conv, so a 3-channel
+                # probe raises "expected input to have 1 channels" from inside F.conv2d
+                # and reads as "torch.compile unavailable".
+                _base = getattr(model, "_orig_mod", model)
+                _ch = int(_base.patchify.proj.weight.shape[1]) if hasattr(_base, "patchify") else 1
+                _img = _t.randn(_ch, 64, 256, device=device)
                 _lab = _t.randint(0, 64, (1, 8), device=device)
                 _len = _t.tensor([8], device=device)
                 with _t.no_grad():

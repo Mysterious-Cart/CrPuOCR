@@ -22,9 +22,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
     TORCHINDUCTOR_FX_GRAPH_CACHE=1 \
     HF_HUB_DISABLE_XET=1
 
-# Inductor shells out to a C++ compiler and uses ninja; git is needed to clone the repo
+# Inductor shells out to a C++ compiler and uses ninja; git is needed to clone the repo.
+# openssh-server is NOT optional: Vast reaches the instance over SSH and a slim base
+# image ships no sshd, so the deployer would never connect.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        git build-essential ninja-build ca-certificates curl \
+        git build-essential ninja-build ca-certificates curl openssh-server \
     && rm -rf /var/lib/apt/lists/*
 
 # cu128 wheels bundle their own CUDA runtime, so no nvidia/cuda base image is needed

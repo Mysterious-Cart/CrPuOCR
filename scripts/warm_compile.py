@@ -64,8 +64,11 @@ def main() -> int:
     # Representative shapes: 96 lines up to 32k label tokens is the real batch geometry.
     opt = torch.optim.AdamW(compiled.parameters(), lr=7e-5)
     t0 = time.time()
+    # Grayscale input: patchify.proj is a [d, 1, p, p] conv, so 3-channel probes fail
+    # inside F.conv2d and look like "torch.compile unavailable".
+    ch = int(model.patchify.proj.weight.shape[1]) if hasattr(model, "patchify") else 1
     for step in range(args.steps):
-        images = [torch.randn(3, 64, 512, device=device) for _ in range(4)]
+        images = [torch.randn(ch, 64, 512, device=device) for _ in range(4)]
         labels = torch.randint(0, 1200, (4, 48), device=device)
         lengths = torch.full((4,), 48, device=device)
         logits = compiled(images, labels, lengths)
@@ -80,7 +83,7 @@ def main() -> int:
 
     # A second pass should hit the cache — that is the number that matters for training.
     t1 = time.time()
-    images = [torch.randn(3, 64, 512, device=device) for _ in range(4)]
+    images = [torch.randn(ch, 64, 512, device=device) for _ in range(4)]
     labels = torch.randint(0, 1200, (4, 48), device=device)
     lengths = torch.full((4,), 48, device=device)
     logits = compiled(images, labels, lengths)
