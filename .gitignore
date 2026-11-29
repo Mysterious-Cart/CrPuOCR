@@ -1,0 +1,38 @@
+# --- large / generated, never commit ---
+.venv/
+runs/
+work/
+app/
+label-studio/
+parts.*/
+data/
+*.pth
+*.pt
+*.ckpt
+*.log
+logs/
+nohup.out
+
+# --- caches ---
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+image_sizes_cache.json
+
+# --- secrets ---
+.env
+.env.*
+*.pem
+*.key
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# --- packaged/vendored copies ---
+deploy/vast/*.tar.gz
+runs_wsl*
+docs/video/**/.hyperframes/

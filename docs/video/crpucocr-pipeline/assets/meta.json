@@ -1,0 +1,87 @@
+{
+  "lines": [
+    {
+      "name": "short",
+      "file": "line_short.png",
+      "width": 126,
+      "height": 52,
+      "rows": 7,
+      "cols_before": 16,
+      "factor": 1,
+      "cols_after": 16,
+      "tokens": 112,
+      "text": "\u178a\u17c6\u178e\u17be\u179a\u1780\u17b6\u179a"
+    },
+    {
+      "name": "median",
+      "file": "line_median.png",
+      "width": 666,
+      "height": 200,
+      "rows": 25,
+      "cols_before": 84,
+      "factor": 2,
+      "cols_after": 42,
+      "tokens": 1050,
+      "text": "\u17b1\u179f\u1790\u179f\u17d2\u1790\u17b6\u1793\u17a2\u17b6\u179b\u17cb\u17a0\u17d2\u179c\u17b6"
+    },
+    {
+      "name": "long",
+      "file": "line_long.png",
+      "width": 1218,
+      "height": 392,
+      "rows": 49,
+      "cols_before": 153,
+      "factor": 4,
+      "cols_after": 39,
+      "tokens": 1911,
+      "text": "\u1781\u17d2\u1785\u17c5\u179f\u17d2\u179a\u17b8\u1797\u17d2\u179b\u17c4\u17c7"
+    }
+  ],
+  "patch": 8,
+  "max_tokens": 2048,
+  "batch": {
+    "lines": 31,
+    "budget": 32768,
+    "tokens": [
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032,
+      1032
+    ],
+    "total": 31992
+  },
+  "pos": {
+    "d_model": 384,
+    "max_h": 64,
+    "max_w": 2048,
+    "field_rows": 25,
+    "field_cols": 42
+  }
+}

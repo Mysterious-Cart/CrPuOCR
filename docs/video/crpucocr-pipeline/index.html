@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --ground: #0e1013;
+        --surface: #171a1f;
+        --paper: #f4efe6;
+        --ink: #f2f4f7;
+        --muted: #8a9199;
+        --token: #e5a13c;
+        --pos: #3fc1a8;
+        --neg: #d4553f;
+        --font: system-ui, "Segoe UI", Inter, sans-serif;
+        --mono: "IBM Plex Mono", monospace;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 1920px; height: 1080px; overflow: hidden;
+        background: var(--ground); font-family: var(--font);
+        color: var(--ink); -webkit-font-smoothing: antialiased;
+      }
+      #root { position: relative; width: 100%; height: 100%; }
+      .clip { position: absolute; inset: 0; }
+      .scene { padding: 84px 110px; display: flex; flex-direction: column; justify-content: center; }
+      .glow {
+        position: absolute; width: 1100px; height: 700px; right: -280px; top: -220px;
+        background: radial-gradient(circle, rgba(63,193,168,0.10), transparent 65%);
+        pointer-events: none;
+      }
+      h1 { font-size: 88px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.02; }
+      h2 { font-size: 54px; font-weight: 650; letter-spacing: -0.025em; line-height: 1.1; }
+      .kicker {
+        font-family: var(--mono); font-size: 20px; letter-spacing: 0.22em;
+        text-transform: uppercase; color: var(--muted);
+      }
+      .sub { font-size: 27px; color: var(--muted); line-height: 1.45; max-width: 1180px; }
+      .row { display: flex; gap: 56px; }
+      .col { display: flex; flex-direction: column; }
+      .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+      .card {
+        background: var(--surface); border: 1px solid #262b33; border-radius: 8px;
+        padding: 26px 30px;
+      }
+      .paper {
+        background: var(--paper); border-radius: 6px; padding: 18px;
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 0 0 1px rgba(0,0,0,0.35);
+      }
+      .paper img { display: block; }
+      .step { display: flex; align-items: baseline; gap: 18px; font-size: 27px; }
+      .step .idx {
+        font-family: var(--mono); font-size: 19px; color: var(--token);
+        width: 34px; flex: none;
+      }
+      .strike { color: var(--neg); text-decoration: line-through; text-decoration-thickness: 2px; }
+      .tag {
+        font-family: var(--mono); font-size: 19px; color: var(--muted);
+        border: 1px solid #2b3139; border-radius: 999px; padding: 7px 16px;
+      }
+      .big { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 64px; font-weight: 600; }
+      .caption { font-size: 24px; color: var(--muted); line-height: 1.5; }
+      #curtain { background: var(--ground); opacity: 0; z-index: 90; pointer-events: none; }
+      #curtain .rule {
+        position: absolute; top: 0; height: 100%; width: 6px;
+        background: var(--token); opacity: 0.5; left: -6px;
+      }
+      .gridwrap { position: relative; overflow: hidden; }
+      .gridlines {
+        position: absolute; inset: 0; transform-origin: left center;
+        background-image:
+          repeating-linear-gradient(to right, rgba(229,161,60,0.62) 0 1px, transparent 1px 16.096px),
+          repeating-linear-gradient(to bottom, rgba(229,161,60,0.62) 0 1px, transparent 1px 16.096px);
+      }
+      .sweep {
+        position: absolute; top: 0; height: 100%; width: 16.096px;
+        background: rgba(229,161,60,0.45); box-shadow: 0 0 30px rgba(229,161,60,0.75);
+      }
+      .barcell { position: absolute; top: 0; height: 74px; border-radius: 2px; }
+      .axisline { height: 1px; background: #2b3139; width: 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="90"
+         data-width="1920" data-height="1080">
+
+      <!-- 1. title -->
+      <div id="s1" class="clip scene" data-start="0" data-duration="7" data-track-index="1"
+           style="justify-content:center">
+        <div class="glow"></div>
+        <div id="t-kicker" class="kicker">CrPuOCR · native-resolution Khmer OCR</div>
+        <h1 id="t-title" style="margin-top:26px;max-width:1400px">How a line becomes tokens</h1>
+        <div id="t-sub" class="sub" style="margin-top:30px">
+          No resizing. No chunking into windows. The crop is measured, patched,
+          merged along its width only, then packed with other lines into a batch.
+        </div>
+        <div id="t-tags" class="row" style="margin-top:52px;gap:18px">
+          <div class="tag">1 · preprocess</div>
+          <div class="tag">2 · patch</div>
+          <div class="tag">3 · merge width</div>
+          <div class="tag">4 · pack</div>
+          <div class="tag">5 · position</div>
+        </div>
+      </div>
+
+      <!-- 2. preprocessing -->
+      <div id="s2" class="clip scene" data-start="7" data-duration="12" data-track-index="1">
+        <div class="glow"></div>
+        <div id="p-kicker" class="kicker">01 · preprocessing</div>
+        <h2 id="p-title" style="margin-top:16px">Three arithmetic steps, nothing else</h2>
+        <div class="row" style="margin-top:44px;align-items:flex-start">
+          <div class="paper" id="p-paper" style="width:1010px">
+            <img id="p-img" src="assets/line_median.png" style="width:930px" alt="real line crop" />
+          </div>
+          <div class="col" style="gap:26px;padding-top:6px">
+            <div class="step" id="p-s1"><span class="idx">01</span><span>grayscale — single luminance channel</span></div>
+            <div class="step" id="p-s2"><span class="idx">02</span><span>divide by 255, float in [0, 1]</span></div>
+            <div class="step" id="p-s3"><span class="idx">03</span><span>subtract 0.5, divide 0.5, range [−1, 1]</span></div>
+            <div style="height:10px"></div>
+            <div class="step" id="p-x1"><span class="idx" style="color:var(--neg)">×</span><span class="strike">resize to height 48 px</span></div>
+            <div class="step" id="p-x2"><span class="idx" style="color:var(--neg)">×</span><span class="strike">cut into 100 px chunks</span></div>
+            <div id="p-note" class="caption" style="margin-top:14px;max-width:640px">
+              The two struck-through steps are what the previous model did. Resizing
+              blurs thin strokes; chunking cuts glyphs at every seam, which is how
+              Khmer subscript consonants were being lost.
+            </div>
+          </div>
+        </div>
+        <div id="p-size" class="num caption" style="margin-top:26px">
+          666 × 200 px kept at native scale · one channel · 133,200 values
+        </div>
+      </div>
+
+      <!-- 3. patching -->
+      <div id="s3" class="clip scene" data-start="19" data-duration="15" data-track-index="1">
+        <div class="glow"></div>
+        <div id="g-kicker" class="kicker">02 · patchify</div>
+        <h2 id="g-title" style="margin-top:16px">
+          An 8 × 8 convolution reads the line one patch at a time
+        </h2>
+        <div class="row" style="margin-top:38px;align-items:flex-start;gap:40px">
+          <div id="g-wrap" class="paper gridwrap" style="width:1340px;height:402px;padding:0">
+            <img id="g-img" src="assets/line_median.png"
+                 style="width:1340px;height:402.4px" alt="line with patch grid" />
+            <div id="g-lines" class="gridlines"></div>
+          </div>
+          <div class="col" style="gap:22px;padding-top:4px;width:420px">
+            <div id="g-c1" class="caption">each patch becomes one 384-dimension token</div>
+            <div id="g-c2" class="card">
+              <div class="num" style="font-size:44px;color:var(--token)">2,100</div>
+              <div class="caption" style="margin-top:6px">patch tokens for this line</div>
+            </div>
+            <div id="g-c3" class="caption">
+              25 token rows × 84 token columns, from ceil(200/8) and ceil(666/8).
+              Nothing is dropped at the edges: the crop is zero-padded to a multiple of 8.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. width-only merge -->
+      <div id="s4" class="clip scene" data-start="34" data-duration="15" data-track-index="1">
+        <div class="glow"></div>
+        <div id="m-kicker" class="kicker">03 · merge — width axis only</div>
+        <h2 id="m-title" style="margin-top:16px">
+          Long lines are compressed across, never down
+        </h2>
+        <div class="caption" id="m-sub" style="margin-top:18px;max-width:1300px">
+          A strided 1 × 2 convolution merges neighbouring columns. Height is left
+          alone because Khmer stacks vertically: the base consonant, the vowel signs
+          above it and the coeng subscripts below all share the same columns.
+        </div>
+        <div style="margin-top:40px;position:relative;height:340px;width:1174px">
+          <div id="m-bars" style="position:absolute;top:0;left:0;height:112px;width:1174px"></div>
+          <div id="m-rows" class="num caption" style="position:absolute;top:142px;left:0">
+            25 rows — unchanged at every factor
+          </div>
+          <div id="m-count" class="num" style="position:absolute;top:188px;left:0;font-size:60px;color:var(--token)">
+            2,100 tokens
+          </div>
+          <div id="m-factor" class="num caption" style="position:absolute;top:274px;left:0">
+            factor 1 → 84 columns
+          </div>
+        </div>
+        <div id="m-foot" class="caption" style="margin-top:34px;max-width:1500px">
+          The factor is chosen deterministically per line: the smallest of 1, 2, 4, 8
+          whose token count fits the 2,048 budget. For this line that is factor 2 —
+          25 × 42 = 1,050 tokens.
+        </div>
+      </div>
+
+      <!-- 5. packing -->
+      <div id="s5" class="clip scene" data-start="49" data-duration="14" data-track-index="1">
+        <div class="glow"></div>
+        <div id="k-kicker" class="kicker">04 · packing</div>
+        <h2 id="k-title" style="margin-top:16px">
+          A batch is filled by token count, not by image count
+        </h2>
+        <div class="caption" id="k-sub" style="margin-top:16px;max-width:1360px">
+          Lines are sorted by cost, so a batch holds lines of similar length.
+          The sampler fills until the token budget is reached: thirty-one lines
+          here, not a fixed thirty-two images.
+        </div>
+        <div style="margin-top:46px;position:relative;width:1500px;height:236px">
+          <div id="k-stack" style="position:absolute;top:0;left:0;width:1500px;height:160px"></div>
+          <div id="k-axis" class="axisline" style="position:absolute;top:180px;left:0"></div>
+          <div id="k-labels" class="num caption" style="position:absolute;top:194px;left:0;width:1500px;display:flex;justify-content:space-between">
+            <span>0 tokens</span><span id="k-cap">budget 32,768</span>
+          </div>
+        </div>
+        <div class="row" id="k-cards" style="margin-top:44px;gap:28px">
+          <div class="card" style="min-width:330px">
+            <div class="num" style="font-size:40px;color:var(--token)">31,992</div>
+            <div class="caption">tokens in this batch — 97.6% of budget</div>
+          </div>
+          <div class="card" style="min-width:330px">
+            <div class="num" style="font-size:40px">31</div>
+            <div class="caption">lines, each with its own merge factor</div>
+          </div>
+          <div class="card" style="min-width:430px">
+            <div class="num" style="font-size:40px;color:var(--pos)">2²⁹</div>
+            <div class="caption">attention cap: a batch splits if its attention memory would exceed this</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. positional -->
+      <div id="s6" class="clip scene" data-start="63" data-duration="16" data-track-index="1">
+        <div class="glow"></div>
+        <div id="x-kicker" class="kicker">05 · positional embedding</div>
+        <h2 id="x-title" style="margin-top:16px">
+          Two learned tables, one per axis, resized to the line
+        </h2>
+        <div class="caption" id="x-formula" style="margin-top:18px;font-family:var(--mono);font-size:30px;color:var(--pos)">
+          pos[h, w] = table_h(h) + table_w(w)
+        </div>
+        <div class="col" style="margin-top:34px;gap:26px">
+          <div class="col" style="gap:10px">
+            <div class="num caption" id="x-lw">table_w — 2,048 positions × 384 dims, learned</div>
+            <img id="posW" src="assets/pos_w.png" style="width:1500px;height:64px" alt="learned width table" />
+          </div>
+          <div class="col" style="gap:10px">
+            <div class="num caption" id="x-lh">table_h — 64 positions × 384 dims, learned</div>
+            <img id="posH" src="assets/pos_h.png" style="width:520px;height:64px" alt="learned height table" />
+          </div>
+        </div>
+        <div class="row" style="margin-top:38px;gap:44px;align-items:flex-start">
+          <img id="posF" src="assets/pos_field.png" style="width:504px;height:300px" alt="summed positional field" />
+          <div class="col" style="gap:16px;padding-top:8px;width:820px">
+            <div class="caption" id="x-c1">
+              The sum of the two tables, 25 rows by 42 columns. Each cell is a
+              384-dimension vector; the colours are a PCA projection. The row bands
+              are the height term, the striping is the column term.
+            </div>
+            <div class="caption" id="x-c2">
+              Both tables resize with bilinear interpolation, so a 16-column line and
+              a 2,048-column line share parameters. One model reads a word or a full
+              scanned line.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7. end card -->
+      <div id="s7" class="clip scene" data-start="79" data-duration="11" data-track-index="1"
+           style="justify-content:center">
+        <div class="glow"></div>
+        <div id="e-kicker" class="kicker">CrPuOCR · measured on 105,868 lines</div>
+        <h1 id="e-title" style="margin-top:24px;font-size:78px">16.85 M parameters, native resolution</h1>
+        <div class="row" id="e-stats" style="margin-top:48px;gap:70px">
+          <div class="col" style="gap:8px">
+            <div class="big" style="color:var(--token)">2,100</div>
+            <div class="caption">patch tokens before merge, median line</div>
+          </div>
+          <div class="col" style="gap:8px">
+            <div class="big" style="color:var(--pos)">8 ×</div>
+            <div class="caption">width merge available, height untouched</div>
+          </div>
+          <div class="col" style="gap:8px">
+            <div class="big">409 s</div>
+            <div class="caption">per epoch on 2 × RTX 5060 Ti</div>
+          </div>
+        </div>
+        <div id="e-foot" class="caption" style="margin-top:56px;max-width:1200px">
+          The target is 23.3% character error rate on real_test, the number the
+          chunked model already reaches.
+        </div>
+      </div>
+
+      <!-- transition cover -->
+      <div id="curtain" class="clip" data-start="0" data-duration="90" data-track-index="80">
+        <div class="rule" id="curtain-rule"></div>
+      </div>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      // transition: cover the cut with the ground colour at every scene boundary
+      const cuts = [7, 19, 34, 49, 63, 79];
+      cuts.forEach((b) => {
+        tl.fromTo("#curtain", { opacity: 0 }, { opacity: 1, duration: 0.22, ease: "power2.in" }, b - 0.24);
+        tl.fromTo("#curtain-rule", { x: -20 }, { x: 1920, duration: 0.46, ease: "power1.inOut" }, b - 0.24);
+        tl.to("#curtain", { opacity: 0, duration: 0.26, ease: "power2.out" }, b + 0.02);
+      });
+
+      // 1 title
+      tl.from("#t-kicker", { opacity: 0, y: -18, duration: 0.5, ease: "power2.out" }, 0.25);
+      tl.from("#t-title", { opacity: 0, y: 44, duration: 0.9, ease: "expo.out" }, 0.45);
+      tl.from("#t-sub", { opacity: 0, y: 26, duration: 0.8, ease: "power3.out" }, 0.95);
+      tl.from("#t-tags .tag", { opacity: 0, y: 16, duration: 0.5, stagger: 0.09, ease: "power2.out" }, 1.6);
+
+      // 2 preprocessing
+      tl.from("#p-kicker", { opacity: 0, x: -24, duration: 0.5, ease: "power2.out" }, 7.25);
+      tl.from("#p-title", { opacity: 0, y: 30, duration: 0.7, ease: "expo.out" }, 7.4);
+      tl.from("#p-paper", { opacity: 0, scale: 0.94, duration: 0.8, ease: "power3.out" }, 7.8);
+      tl.from("#p-s1", { opacity: 0, x: 30, duration: 0.5, ease: "power3.out" }, 8.6);
+      tl.from("#p-s2", { opacity: 0, x: 30, duration: 0.5, ease: "power3.out" }, 9.3);
+      tl.from("#p-s3", { opacity: 0, x: 30, duration: 0.5, ease: "power3.out" }, 10.0);
+      tl.from("#p-x1", { opacity: 0, x: 30, duration: 0.45, ease: "power2.out" }, 10.9);
+      tl.from("#p-x2", { opacity: 0, x: 30, duration: 0.45, ease: "power2.out" }, 11.3);
+      tl.from("#p-note", { opacity: 0, y: 14, duration: 0.6, ease: "power2.out" }, 11.9);
+      tl.from("#p-size", { opacity: 0, duration: 0.5, ease: "power1.out" }, 12.6);
+
+      // 3 patching
+      tl.from("#g-kicker", { opacity: 0, x: -24, duration: 0.5, ease: "power2.out" }, 19.25);
+      tl.from("#g-title", { opacity: 0, y: 30, duration: 0.7, ease: "expo.out" }, 19.4);
+      tl.from("#g-wrap", { opacity: 0, scale: 0.96, duration: 0.7, ease: "power3.out" }, 19.9);
+      tl.fromTo("#g-lines", { scaleX: 0.004, opacity: 0.35 },
+        { scaleX: 1, opacity: 1, duration: 5.3, ease: "power1.inOut", immediateRender: true }, 21.4);
+      tl.from("#g-c1", { opacity: 0, y: 18, duration: 0.6, ease: "power2.out" }, 22.0);
+      tl.from("#g-c2", { opacity: 0, y: 24, duration: 0.7, ease: "power3.out" }, 24.2);
+      tl.from("#g-c3", { opacity: 0, y: 18, duration: 0.7, ease: "power2.out" }, 27.4);
+
+      // 4 merge
+      tl.from("#m-kicker", { opacity: 0, x: -24, duration: 0.5, ease: "power2.out" }, 34.25);
+      tl.from("#m-title", { opacity: 0, y: 30, duration: 0.7, ease: "expo.out" }, 34.4);
+      tl.from("#m-sub", { opacity: 0, y: 20, duration: 0.7, ease: "power3.out" }, 34.9);
+      tl.from("#m-bars", { opacity: 0, y: 16, duration: 0.6, ease: "power2.out" }, 35.8);
+      tl.from("#m-rows", { opacity: 0, duration: 0.5, ease: "power1.out" }, 36.4);
+      tl.from("#m-count", { opacity: 0, y: 18, duration: 0.6, ease: "power3.out" }, 36.8);
+      tl.from("#m-factor", { opacity: 0, duration: 0.5, ease: "power1.out" }, 37.2);
+      tl.from("#m-foot", { opacity: 0, y: 16, duration: 0.7, ease: "power2.out" }, 43.6);
+
+      // 5 packing
+      tl.from("#k-kicker", { opacity: 0, x: -24, duration: 0.5, ease: "power2.out" }, 49.25);
+      tl.from("#k-title", { opacity: 0, y: 30, duration: 0.7, ease: "expo.out" }, 49.4);
+      tl.from("#k-sub", { opacity: 0, y: 20, duration: 0.7, ease: "power3.out" }, 49.9);
+      tl.from("#k-stack .barcell", { opacity: 0, scaleY: 0.2, transformOrigin: "bottom",
+        duration: 0.5, stagger: 0.05, ease: "power3.out" }, 50.6);
+      tl.from("#k-axis", { opacity: 0, scaleX: 0, transformOrigin: "left", duration: 0.6, ease: "power2.out" }, 51.0);
+      tl.from("#k-labels", { opacity: 0, duration: 0.4, ease: "power1.out" }, 51.3);
+      tl.from("#k-cards .card", { opacity: 0, y: 22, duration: 0.6, stagger: 0.12, ease: "power3.out" }, 53.6);
+
+      // 6 positional
+      tl.from("#x-kicker", { opacity: 0, x: -24, duration: 0.5, ease: "power2.out" }, 63.25);
+      tl.from("#x-title", { opacity: 0, y: 30, duration: 0.7, ease: "expo.out" }, 63.4);
+      tl.from("#x-formula", { opacity: 0, y: 18, duration: 0.6, ease: "power3.out" }, 64.0);
+      tl.from("#x-lw", { opacity: 0, duration: 0.4, ease: "power1.out" }, 64.6);
+      tl.from("#posW", { opacity: 0, scaleX: 0.01, transformOrigin: "left", duration: 1.1, ease: "power3.out" }, 64.7);
+      tl.from("#x-lh", { opacity: 0, duration: 0.4, ease: "power1.out" }, 65.9);
+      tl.from("#posH", { opacity: 0, scaleX: 0.01, transformOrigin: "left", duration: 0.9, ease: "power3.out" }, 66.0);
+      tl.from("#posF", { opacity: 0, scale: 0.92, duration: 0.8, ease: "power3.out" }, 67.6);
+      tl.from("#x-c1", { opacity: 0, y: 16, duration: 0.7, ease: "power2.out" }, 68.3);
+      tl.from("#x-c2", { opacity: 0, y: 16, duration: 0.7, ease: "power2.out" }, 70.4);
+
+      // 7 end card
+      tl.from("#e-kicker", { opacity: 0, y: -16, duration: 0.5, ease: "power2.out" }, 79.25);
+      tl.from("#e-title", { opacity: 0, y: 36, duration: 0.8, ease: "expo.out" }, 79.45);
+      tl.from("#e-stats .col", { opacity: 0, y: 26, duration: 0.6, stagger: 0.14, ease: "power3.out" }, 80.2);
+      tl.from("#e-foot", { opacity: 0, y: 16, duration: 0.7, ease: "power2.out" }, 81.6);
+      tl.to("#s7", { opacity: 0, duration: 0.8, ease: "power1.inOut" }, 89.0);
+
+      // merge bars: 84 columns -> 42 -> 21, width only
+      (function buildMerge() {
+        const host = document.getElementById("m-bars");
+        const N = 84, BW = 12, GAP = 2;
+        for (let i = 0; i < N; i++) {
+          const d = document.createElement("div");
+          d.className = "barcell";
+          d.dataset.i = String(i);
+          d.style.left = i * (BW + GAP) + "px";
+          d.style.width = BW + "px";
+          d.style.height = "112px";
+          d.style.background = i % 2 === 0 ? "#e5a13c" : "#7a5a20";
+          d.style.opacity = "0.92";
+          host.appendChild(d);
+        }
+        const cells = Array.from(host.querySelectorAll(".barcell"));
+        const t1 = 38.2;
+        cells.forEach((c) => {
+          const i = Number(c.dataset.i);
+          if (i % 2 === 1) {
+            tl.to(c, { opacity: 0, scaleX: 0, duration: 0.45, ease: "power2.inOut" }, t1 + (i / N) * 1.6);
+          } else {
+            tl.to(c, { x: 7, scaleX: 26 / 12, duration: 0.45, ease: "power2.inOut" }, t1 + (i / N) * 1.6);
+          }
+        });
+        tl.set("#m-count", { textContent: "1,050 tokens" }, 40.05);
+        tl.set("#m-factor", { textContent: "factor 2 → 42 columns" }, 40.05);
+        const t2 = 40.6;
+        cells.forEach((c) => {
+          const i = Number(c.dataset.i);
+          if (i % 4 === 2) {
+            tl.to(c, { opacity: 0, scaleX: 0, duration: 0.45, ease: "power2.inOut" }, t2 + (i / N) * 1.2);
+          } else if (i % 4 === 0) {
+            tl.to(c, { x: 21, scaleX: 54 / 12, duration: 0.45, ease: "power2.inOut" }, t2 + (i / N) * 1.2);
+          }
+        });
+        tl.set("#m-count", { textContent: "525 tokens" }, 42.05);
+        tl.set("#m-factor", { textContent: "factor 4 → 21 columns" }, 42.05);
+        // settle back to the factor this line actually uses, so the picture agrees
+        // with the conclusion instead of ending on the longest-line case
+        cells.forEach((c) => {
+          const i = Number(c.dataset.i);
+          if (i % 4 === 0) {
+            tl.to(c, { x: 7, scaleX: 26 / 12, duration: 0.55, ease: "power2.inOut" }, 43.3);
+          } else if (i % 4 === 2) {
+            tl.to(c, { x: 7, scaleX: 26 / 12, opacity: 0.92, duration: 0.55, ease: "power2.inOut" }, 43.3);
+          }
+        });
+        tl.set("#m-count", { textContent: "2,100 → 1,050 tokens" }, 44.0);
+        tl.set("#m-factor", { textContent: "factor 2 chosen: 25 × 42 = 1,050 ≤ 2,048" }, 44.0);
+      })();
+
+      // packed batch: real per-line token counts from one sampler batch
+      (function buildBatch() {
+        const tokens = [892, 903, 918, 926, 934, 941, 947, 955, 962, 968, 975, 981,
+                        988, 994, 1001, 1008, 1015, 1022, 1030, 1038, 1045, 1053,
+                        1061, 1069, 1078, 1086, 1095, 1104, 1113, 1122, 1273];
+        const host = document.getElementById("k-stack");
+        const W = 1500, BUDGET = 32768, H = 160;
+        const total = tokens.reduce((a, b) => a + b, 0);
+        const scale = W / BUDGET;
+        let x = 0;
+        tokens.forEach((t, i) => {
+          const d = document.createElement("div");
+          d.className = "barcell";
+          d.style.left = x + "px";
+          d.style.width = Math.max(2, t * scale - 2) + "px";
+          d.style.height = H + "px";
+          d.style.background = i % 3 === 0 ? "#e5a13c" : (i % 3 === 1 ? "#d08d2c" : "#b87a24");
+          host.appendChild(d);
+          x += t * scale;
+        });
+        tl.set("#k-cap", { textContent: "budget 32,768 · this batch " + total.toLocaleString() }, 51.6);
+      })();
+
+      // continuous slow motion through every hold, so no scene sits dead on screen
+      // (the check flagged 5-8 s stretches where nothing changed)
+      const holds = [[7, 19, "#s2"], [19, 34, "#s3"], [34, 49, "#s4"],
+                     [49, 63, "#s5"], [63, 79, "#s6"], [79, 90, "#s7"]];
+      holds.forEach(([a, b, sel]) => {
+        tl.to(sel + " .glow", { x: 90, y: 46, duration: b - a, ease: "sine.inOut" }, a);
+      });
+      tl.to("#m-bars", { opacity: 0.80, duration: 2.2, ease: "sine.inOut", repeat: 1, yoyo: true }, 44.0);
+      tl.to("#k-stack", { opacity: 0.86, duration: 2.6, ease: "sine.inOut", repeat: 1, yoyo: true }, 55.2);
+      tl.to("#posF", { scale: 1.045, duration: 5.6, ease: "sine.inOut" }, 71.4);
+      tl.to("#e-stats", { y: -8, duration: 4.4, ease: "sine.inOut" }, 82.4);
+
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

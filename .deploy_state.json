@@ -1,0 +1,10 @@
+{
+  "instance": 63037662,
+  "name": "F_p16_1p5m_10ep",
+  "out_dir": "C:\\Users\\soeng\\Documents\\Projects\\CrPuOCR\\runs\\F_p16_1p5m_10ep",
+  "dataset": "khmer1p5m",
+  "machine": 54095,
+  "started": "2026-11-28T22:14:12",
+  "host": "156.229.167.217",
+  "port": "25363"
+}

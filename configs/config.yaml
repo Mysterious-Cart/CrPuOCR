@@ -1,0 +1,89 @@
+# CrPuOCR — single source of truth for train / eval / inference.
+# Any component that needs a hyperparameter reads it from here. This exists to
+# eliminate the KHMER_POOL_W-style silent-mismatch failure of the old project.
+
+project:
+  name: CrPuOCR
+  allow_research_only_data: false   # set true to permit KhmerSynthetic1M
+
+data:
+  hf_root: D:/khmer-datasets
+  real_train_tsv: D:/khmer-datasets/netra-runs/data/real_train.tsv
+  real_dev_tsv: D:/khmer-datasets/netra-runs/data/real_dev.tsv
+  real_test_tsv: D:/khmer-datasets/netra-runs/data/real_test.tsv
+  train_manifest: data/train.tsv
+  dev_manifest: data/dev.tsv
+  eval_manifests:
+    khob: data/eval_khob.tsv
+    real: data/eval_real.tsv
+    kepta: data/eval_kepta.tsv
+    khmerst: data/eval_khmerst.tsv
+    ekyc_l3: data/eval_ekyc_l3.tsv
+  image_key: image
+  text_key: text
+  num_workers: 4
+
+preprocess:
+  grayscale: true
+  normalize_mean: 0.5
+  normalize_std: 0.5
+  # NOTE: deliberately no height resize and no chunking.
+
+model:
+  patch_size: 8                 # 8x8 patches
+  in_channels: 1
+  d_model: 384
+  nhead: 8                      # head_dim = 48, matches Netra decoder
+  num_encoder_layers: 6
+  dim_feedforward: 1024
+  dropout: 0.1
+  activation: gelu
+  pre_norm: true
+  # Learned width-axis merge factors (height is never subsampled: Khmer is vertical).
+  merge_mode: width
+  downsample_factors: [1, 2, 4, 8, 16]
+  max_tokens_per_line: 2048
+  # table = learned separable H/W tables; xy = explicit sin/cos of pixel
+  # coordinates (encodes absolute scale; needs a retrain of this path)
+  pos_mode: table
+  pos_freqs: 16
+  # per-head q/k LayerNorm on decoder attention: bounds cross-attention weight growth
+  qk_norm: false
+  token_budget_train_random_k: true
+
+decoder:
+  num_decoder_layers: 2
+  max_decode_len: 512
+  vocab_size: 2101
+  # Shipped Netra vocab ids: pad=0, unk=1, sos=2, eos=3, mask=2100.
+  pad_id: 0
+  sos_id: 2
+  eos_id: 3
+  unk_id: 1
+
+tokenizer:
+  # Netra ships char2idx_cluster.json / idx2char_cluster.json (2101 entries).
+  char2idx_json: crpuc/assets/char2idx_cluster.json
+  idx2char_json: crpuc/assets/idx2char_cluster.json
+  scheme: khmer_kcc_cluster
+
+train:
+  batch_tokens: 12288           # token budget per batch (not images); 4096 gave only ~3 images
+  max_batch_images: 64
+  epochs: 100
+  optimizer: adam
+  # Netra retired staged-cyclic in favour of warmup + cosine (scripts/train.py:lr_at).
+  # Priority order for implementation: correctness of the constant-vs-cosine LR
+  # schedule must be re-validated on the pilot, not assumed.
+  lr_schedule: warmup_cosine
+  base_lr: 1.0e-4
+  min_lr: 1.0e-6
+  warmup_epochs: 5
+  precision: bf16
+  grad_clip_norm: 1.0
+  early_stop_patience: 8
+  seed: 1234
+
+eval:
+  beam: 1
+  decode_max_len: 512

@@ -1,0 +1,11 @@
+# CrPuOCR pinned environment (Python 3.12, torch cu128 build for RTX 50-series / sm_120).
+# Install with:
+#   uv venv .venv --python 3.12
+#   uv pip install --python .venv/Scripts/python.exe -r requirements.txt --index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+pillow==13.0.0
+pyyaml==6.0.4
+numpy==2.5.5
+tqdm==4.70.1
+pytest==9.2.0
+huggingface-hub==2.4.0
