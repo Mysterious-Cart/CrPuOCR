@@ -36,6 +36,10 @@ KEY = Path.home() / ".ssh" / "id_ed25519_vast"
 PROFILE_ENV = Path.home() / "AppData/Local/hermes/profiles/eli/.env"
 HF_TOKEN = Path.home() / ".cache/huggingface/token"
 IMAGE = "pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime"
+IMAGE_MINI = "vastai/base-image:cuda-12.9-mini-py312"
+# 13 GB image vs 2.5 GB + a ~5 min torch install. The install has wedged on several
+# hosts (pip stalls on both mirrors), so a fast link should use the prebuilt image.
+FAST_LINK_MBPS = 3000
 DEPLOY_KEY = Path.home() / ".ssh" / "id_ed25519_crpucocr"   # optional, only if private
 REPO_URL = "https://github.com/Mysterious-Cart/CrPuOCR.git"
 REMOTE = "/workspace/crpucocr"
@@ -127,8 +131,38 @@ def load_state() -> dict:
 
 
 # ------------------------------------------------------------------------- phases
+def best_offer(disk_needed: int, max_price: float = 0.85,
+               exclude: tuple[int, ...] = ()) -> dict:
+    """Cheapest total cost = GPU $/h + storage $/h for the disk we actually need.
+
+    Storage is priced per GB per month, so a host at $0.067/GB/mo costs half of one at
+    $0.133 for the same run; ranking on dph_total alone hides that.
+    """
+    q = (f"gpu_name=RTX_5090 num_gpus=1 rentable=true reliability>0.95 "
+         f"disk_space>={disk_needed} cuda_vers>=12.8")
+    for mid in exclude:
+        q += f" machine_id!={mid}"
+    offers = json.loads(vast("search offers", "--raw", q))
+
+    def effective(o: dict) -> float:
+        storage_h = float(o.get("storage_cost", 0.1333)) * disk_needed / 730.0
+        return float(o["dph_total"]) + storage_h
+
+    offers = [o for o in offers if effective(o) <= max_price]
+    if not offers:
+        raise SystemExit(f"no offers matched (disk {disk_needed} GB, <${max_price}/h total)")
+    offers.sort(key=effective)
+    o = offers[0]
+    print(f"offer {o['id']}: ${o['dph_total']:.3f}/h + "
+          f"${float(o.get('storage_cost', 0)) * disk_needed / 730:.3f}/h storage "
+          f"= ${effective(o):.3f}/h · {o.get('disk_space', 0):.0f} GB disk · "
+          f"{o.get('inet_down', 0):.0f} Mb/s · {o.get('geolocation', '?')}")
+    return o
+
+
 def search(gpu: str = "RTX_5090", max_price: float = 0.85, min_down: int = 1000,
            exclude: tuple[int, ...] = ()) -> dict:
+    """Quick pick by GPU price only (kept for fast probes; best_offer is the real one)."""
     q = (f"gpu_name={gpu} num_gpus=1 rentable=true reliability>0.99 "
          f"dph_total<{max_price} inet_down>{min_down} disk_space>60 cuda_vers>=12.8")
     for mid in exclude:
@@ -438,13 +472,22 @@ def deploy(arm: dict, max_price: float = 0.85, disk: int | None = None,
               f"({'excluding ' + str(failed) if failed else 'no exclusions'}) ===")
         try:
             if pinned_offer:
-                offer = json.loads(vast("show instance", str(pinned_offer), "--raw"))
-                offer = offer[0] if isinstance(offer, list) else offer
-                print(f"pinned offer {pinned_offer}")
+                # offers and instances live in different namespaces: an offer id must be
+                # resolved through a search, not `show instance`
+                pool = json.loads(vast("search offers", "--raw",
+                                       "gpu_name=RTX_5090 num_gpus=1 rentable=true"))
+                match = [o for o in pool if int(o.get("id", -1)) == int(pinned_offer)]
+                if not match:
+                    raise SystemExit(f"offer {pinned_offer} is no longer available")
+                offer = match[0]
+                print(f"pinned offer {pinned_offer}: ${offer['dph_total']:.3f}/h "
+                      f"{offer.get('geolocation', '?')}")
             else:
-                offer = search(max_price=max_price, exclude=tuple(failed))
+                offer = best_offer(disk, max_price=max_price, exclude=tuple(failed))
             iid = create(offer["id"], f"crpucocr-{arm['name']}", disk=disk,
-                         price=offer.get("dph_total"), image=image)
+                         price=offer.get("dph_total"),
+                         image=image or (IMAGE if float(offer.get("inet_down") or 0) >= FAST_LINK_MBPS
+                                         else IMAGE_MINI))
         except SystemExit as e:
             print(f"no offer available: {e}")
             break
