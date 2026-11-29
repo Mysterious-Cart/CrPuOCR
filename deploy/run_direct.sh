@@ -76,7 +76,11 @@ PYCODE
     "$PY" deploy/verify_corpus.py work/data --repo "$HF_CORPUS"
     ( cd work/data && cat corpus.tar.part-* | tar -xf - && echo EXTRACT-OK )
     ( cd work/data && rm -f corpus.tar.part-* )
+fi
 
+# Outside the download guard: --skip-data means "corpus is already on disk", not
+# "manifests exist" — rebuilding the manifests is seconds and training needs them.
+if [ ! -s work/data/train_b.tsv ]; then
     log "5/6 manifests"
     "$PY" scripts/build_token_bounded_manifest.py \
         --source work/data/train.tsv --out work/data/train_b.tsv \
