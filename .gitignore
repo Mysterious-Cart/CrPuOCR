@@ -36,3 +36,6 @@ Thumbs.db
 deploy/vast/*.tar.gz
 runs_wsl*
 docs/video/**/.hyperframes/
+
+# runtime state (instance ids, host/port) — not source
+.deploy_state.json
