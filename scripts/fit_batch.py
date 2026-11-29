@@ -32,13 +32,19 @@ from crpuc.config import load_config  # noqa: E402
 from crpuc.model.model import CrPuOCR  # noqa: E402
 
 
-def one_step(model, opt, device, channels: int, n_images: int, tokens_per_line: int,
-             use_bf16: bool) -> float:
-    """Forward+backward at this geometry; returns seconds for the step."""
-    # Widths vary in real data; vary them here so the attention shape is realistic.
-    images = [torch.randn(channels, 32, tokens_per_line * 4, device=device)
+def one_step(model, opt, device, channels: int, n_images: int, tokens_per_image: int,
+             patch_size: int, use_bf16: bool) -> float:
+    """Forward+backward at this geometry; returns seconds for the step.
+
+    Image size is derived from the token budget: a line covering `tokens_per_image`
+    patch tokens at patch `p` needs (tokens * p * p) pixels. Without this the sweep
+    reports the same memory for every --batch-tokens, which is useless.
+    """
+    rows = 2                                   # 2 patch rows tall, like a text line
+    width_px = max(patch_size * 2, (tokens_per_image // rows) * patch_size)
+    images = [torch.randn(channels, rows * patch_size, width_px, device=device)
               for _ in range(n_images)]
-    seq = max(8, tokens_per_line // 8)          # labels are characters, not patches
+    seq = 80                                   # real labels average ~50-60 characters
     labels = torch.randint(0, 1200, (n_images, seq), device=device)
     lengths = torch.full((n_images,), seq, device=device)
     t0 = time.time()
@@ -73,7 +79,7 @@ def main() -> int:
     device = torch.device(args.device)
     name = torch.cuda.get_device_name(device)
     total = torch.cuda.get_device_properties(device).total_memory / 2**30
-    print(f"{name}: {total:.1f} GiB | patch {args.patch_size} | T~{args.tokens_per_line} "
+    print(f"{name}: {total:.1f} GiB | patch {args.patch_size} | "
           f"| bf16={args.bf16}")
 
     cfg = load_config(REPO / "configs" / "config.yaml")
@@ -97,8 +103,9 @@ def main() -> int:
             try:
                 secs = 0.0
                 for _ in range(args.steps):
-                    secs = one_step(model, opt, device, ch, ni, args.tokens_per_line,
-                                    args.bf16)
+                    tpi = max(32, nt // max(1, ni))   # tokens per image in this config
+                    secs = one_step(model, opt, device, ch, ni, tpi,
+                                    args.patch_size, args.bf16)
                 peak = torch.cuda.max_memory_allocated(device) / 2**30
                 verdict = "fits" if peak <= total * args.headroom else "tight"
                 if peak <= total * args.headroom:
@@ -113,7 +120,8 @@ def main() -> int:
 
     if best:
         nt, ni, peak, secs = best
-        t2 = args.tokens_per_line ** 2
+        tpi = max(32, nt // max(1, ni))
+        t2 = tpi ** 2
         print(f"\nlargest that fits ({args.headroom:.0%} of {total:.1f} GiB): "
               f"--batch-tokens {nt} --max-images {ni}  (peak {peak:.2f} GiB)")
         print(f"attn cap so it is NOT split: >= {ni} * {cfg.model.nhead} * {t2} = "
