@@ -35,6 +35,7 @@ import csv
 import itertools
 import json
 import math
+import os
 import random
 import sys
 import time
@@ -600,6 +601,9 @@ def save_checkpoint(
     schedule from peak LR undoes the decay that already happened.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
+    # torch.compile wraps the module in OptimizedModule, whose state_dict() keys are
+    # prefixed with "_orig_mod." — saving that would break --resume and every reader.
+    model = getattr(model, "_orig_mod", model)
     payload = {
         "model_state_dict": model.state_dict(),
         "config": {
@@ -733,6 +737,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="continue a run from its last.pth/best.pth: restores weights, "
                          "Adam moments, the epoch counter and the best dev CER, then "
                          "runs the remaining epochs of the same schedule")
+    ap.add_argument("--compile", action="store_true",
+                    help="wrap the model in torch.compile (inductor). Needs Triton and a "
+                         "C++ compiler — i.e. a Linux container, not Windows. Silently "
+                         "falls back to eager if unsupported.")
+    ap.add_argument("--compile-mode", default="default",
+                    choices=["default", "reduce-overhead", "max-autotune"],
+                    help="torch.compile mode; reduce-overhead caches CUDA graphs and is "
+                         "the best fit for fixed-shape batches")
     ap.add_argument("--ckpt-every-steps", type=int, default=300,
                     help="write last.pth every N batches so a power cut costs at most N "
                          "batches instead of a whole epoch (0 disables mid-epoch saves)")
@@ -911,6 +923,7 @@ def main(argv: list[str] | None = None) -> int:
         log(f"  limited to first {args.limit} lines of each manifest")
 
     model = CrPuOCR(cfg.model).to(device)
+
     model.token_dropout = float(getattr(args, "token_dropout", 0.0) or 0.0)
     model.input_token_dropout = float(getattr(args, "input_token_dropout", 0.0) or 0.0)
     if model.input_token_dropout:
@@ -928,6 +941,34 @@ def main(argv: list[str] | None = None) -> int:
         _sd = _st.get("model_state_dict", _st)
         model.load_state_dict(_sd)
         log(f"  full weights loaded from {args.init_model} (epoch={_st.get('meta')})")
+
+    # Compile AFTER the warm-start loads: load_decoder_weights matches state-dict keys
+    # by name, and an OptimizedModule prefixes them with "_orig_mod." so all 40 decoder
+    # tensors would be rejected as "shape mismatch".
+    #
+    # torch.compile is lazy — wrapping succeeds and the real failure lands on the first
+    # batch, mid-epoch. So force one synthetic forward here and fall back to eager if
+    # Inductor cannot compile (Windows: no Triton, no cl.exe).
+    if getattr(args, "compile", False):
+        if device.type != "cuda":
+            log("  torch.compile: skipped (needs CUDA)")
+        else:
+            try:
+                import torch as _t
+                candidate = _t.compile(model, mode=getattr(args, "compile_mode", "default"))
+                _img = _t.randn(3, 64, 256, device=device)
+                _lab = _t.randint(0, 64, (1, 8), device=device)
+                _len = _t.tensor([8], device=device)
+                with _t.no_grad():
+                    candidate([_img], _lab, _len)
+                model = candidate
+                log(f"  torch.compile: enabled and warmed (inductor, "
+                    f"mode={getattr(args, 'compile_mode', 'default')}); "
+                    f"cache={os.environ.get('TORCHINDUCTOR_CACHE_DIR', '~/.cache/inductor')}")
+            except Exception as e:  # noqa: BLE001
+                log(f"  torch.compile: unavailable ({type(e).__name__}: "
+                    f"{str(e).splitlines()[0][:100]}); continuing eager")
+
     if getattr(args, "freeze_decoder", False):
         if not getattr(args, "init_decoder", None):
             log("  WARNING --freeze-decoder without --init-decoder freezes a random decoder")
@@ -1047,7 +1088,7 @@ def main(argv: list[str] | None = None) -> int:
         # The cosine schedule keys off the GLOBAL epoch, so the remaining LR decay
         # continues instead of jumping back to peak.
         ck = torch.load(args.resume, map_location="cpu", weights_only=False)
-        model.load_state_dict(ck["model_state_dict"])
+        getattr(model, "_orig_mod", model).load_state_dict(ck["model_state_dict"])
         if ck.get("optimizer_state_dict"):
             try:
                 optimizer.load_state_dict(ck["optimizer_state_dict"])

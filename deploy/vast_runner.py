@@ -40,7 +40,7 @@ IMAGE_MINI = "vastai/base-image:cuda-12.9-mini-py312"
 # 13 GB image vs 2.5 GB + a ~5 min torch install. The install has wedged on several
 # hosts (pip stalls on both mirrors), so a fast link should use the prebuilt image.
 FAST_LINK_MBPS = 3000
-DEPLOY_KEY = Path.home() / ".ssh" / "id_ed25519_crpucocr"   # optional, only if private
+CKPT_REPO = "Mysterious-Cart/crpucocr-checkpoints"
 REPO_URL = "https://github.com/Mysterious-Cart/CrPuOCR.git"
 REMOTE = "/workspace/crpucocr"
 
@@ -329,6 +329,19 @@ def upload(host: str, port: str, arm: dict) -> None:
     if dec and Path(dec).is_file():
         scp(host, port, Path(dec), f"{REMOTE}/netra_best.pth", timeout=1800)
         print("warm-start checkpoint uploaded")
+
+    # Pull the run's checkpoint from HF so the box resumes at the exact epoch/step.
+    # curl, not the HF library: this must work before python deps are installed.
+    run_name = arm["name"]
+    want_ckpt = arm["io"].get("resume_from_hf", True)
+    if want_ckpt and HF_TOKEN.is_file():
+        url = f"https://huggingface.co/{CKPT_REPO}/resolve/main/{run_name}/last.pth"
+        out = ssh_cmd(host, port,
+                      f"mkdir -p {REMOTE}/runs/{run_name} && "
+                      f"curl -sSL --max-time 900 -H \"Authorization: Bearer $(cat /root/.cache/huggingface/token)\" "
+                      f"-o {REMOTE}/runs/{run_name}/last.pth '{url}' && "
+                      f"ls -l {REMOTE}/runs/{run_name}/last.pth | awk '{{print $5}}'", timeout=1200)
+        print(f"checkpoint pulled from HF: {out.strip().splitlines()[-1]} bytes")
     print("code uploaded")
 
 
@@ -383,7 +396,12 @@ def start(host: str, port: str, arm: dict) -> str:
 
     cmd = U.build_train_cmd(remote_arm)
     cmd[0] = "python"
-    cmd[[i for i, c in enumerate(cmd) if c.endswith("train.py")][0]] = "scripts/train.py"
+    trainer = [i for i, c in enumerate(cmd) if c.endswith("train.py")][0]
+    cmd[trainer] = "scripts/train.py"
+    # resume if the HF-pulled checkpoint made it, so the run continues at its epoch/step
+    ckpt = f"{REMOTE}/runs/{arm['name']}/last.pth"
+    if "--resume" not in cmd and ssh_cmd(host, port, f"test -s {ckpt} && echo yes") .strip().endswith("yes"):
+        cmd += ["--resume", ckpt]
     script = REPO / "deploy" / f"_run_{arm['name']}.sh"
     script.write_text("#!/usr/bin/env bash\nset -x\ncd " + REMOTE + "\n" +
                       " ".join(shlex.quote(c) for c in cmd) + "\n", encoding="utf-8")

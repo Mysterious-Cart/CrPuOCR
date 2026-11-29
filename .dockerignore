@@ -1,0 +1,15 @@
+# Keep the build context tiny — without this the context includes runs/ (4 GB),
+# .venv/, app/ and the parts.* staging dirs, which docker would tar before building.
+.venv/
+runs/
+work/
+app/
+label-studio/
+parts.*/
+data/
+docs/video/
+*.pth
+!docker/assets/*.pth
+**/__pycache__/
+*.pyc
+.git/

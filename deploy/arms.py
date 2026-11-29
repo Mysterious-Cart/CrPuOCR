@@ -91,7 +91,12 @@ def preset(name: str) -> dict:
         a["name"] = "F_p16_1p24m_local"
         a["train_manifest"] = "D:/khmer-datasets/filtered-1p5m/train_1p24m.tsv"
         a["dev_manifest"] = "D:/khmer-datasets/filtered-1p5m/dev_real_2400.tsv"
-        a["batch"].update(max_images=96, batch_tokens=16384, num_workers=8)
+        # max_images/batch_tokens: a 16 GB card caps the batch, not the token budget
+        # (256 images / 32k OOM'd in backward at 15.2 GB).
+        # num_workers 4, not 8: every worker process commits its own Torch runtime, and
+        # with a 64 GB pagefile the commit limit (95 GB) was exhausted — error 1455 in
+        # the dataloader. Loader throughput was never the bottleneck (GPU 81-96%).
+        a["batch"].update(max_images=96, batch_tokens=16384, num_workers=4)
         a["io"].update(out_dir=str(REPO / "runs" / "F_p16_1p24m_local"), device="cuda:1")
         return a
 

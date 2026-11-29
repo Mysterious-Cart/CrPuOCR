@@ -1,0 +1,4 @@
+# Keeps docker/assets/ present in git so `COPY docker/assets/ /opt/models/` always
+# has a source. netra_best.pth (74 MB) is gitignored — copy it here before building:
+#   cp D:/khmer-datasets/netra-runs/models/L10_5e5/best.pth docker/assets/netra_best.pth
+# Without it the image still builds; the runner then passes --init-decoder at runtime.
