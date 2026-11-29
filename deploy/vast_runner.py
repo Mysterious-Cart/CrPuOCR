@@ -36,6 +36,8 @@ KEY = Path.home() / ".ssh" / "id_ed25519_vast"
 PROFILE_ENV = Path.home() / "AppData/Local/hermes/profiles/eli/.env"
 HF_TOKEN = Path.home() / ".cache/huggingface/token"
 IMAGE = "pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime"
+DEPLOY_KEY = Path.home() / ".ssh" / "id_ed25519_crpucocr"   # optional, only if private
+REPO_URL = "https://github.com/Mysterious-Cart/CrPuOCR.git"
 REMOTE = "/workspace/crpucocr"
 
 # Corpus profiles. The rental host downloads these itself — 37 GB over its link
@@ -258,15 +260,31 @@ def _drop_caches(ti):
 
 def upload(host: str, port: str, arm: dict) -> None:
     ssh_cmd(host, port, f"mkdir -p {REMOTE}/work/data {REMOTE}/work/logs {REMOTE}/runs "
-                        f"/root/.cache/huggingface")
+                        f"/root/.cache/huggingface /root/.ssh")
     # the `mini` base images ship python3 but no `python`; mirror it so the trainer
     # script and every provisioning step can keep calling `python`
     ssh_cmd(host, port, "if [ ! -e /usr/local/bin/python ]; then "
                         "P=$(command -v python3 || command -v python); "
                         "[ -n \"$P\" ] && ln -sf \"$P\" /usr/local/bin/python; fi; "
                         "python -V 2>&1 | tail -1")
-    scp(host, port, pack_repo(), "/workspace/code.tar.gz")
-    ssh_cmd(host, port, f"tar xzf /workspace/code.tar.gz -C {REMOTE} && rm /workspace/code.tar.gz")
+
+    # Code comes from the public GitHub repo — no credential on the box at all.
+    # Falls back to a tarball if GitHub is unreachable from the host.
+    cloned = False
+    try:
+        out = ssh_cmd(host, port,
+                      f"cd /workspace && rm -rf crpucocr && "
+                      f"git clone --depth 1 {REPO_URL} crpucocr 2>&1 && "
+                      f"cd crpucocr && git log --oneline -1")
+        print(f"cloned from GitHub: {out.strip().splitlines()[-1] if out.strip() else '?'}")
+        cloned = True
+    except RuntimeError as e:
+        print(f"git clone failed ({str(e)[:120]}); falling back to tarball")
+    if not cloned:
+        scp(host, port, pack_repo(), "/workspace/code.tar.gz")
+        ssh_cmd(host, port, f"tar xzf /workspace/code.tar.gz -C {REMOTE} && rm /workspace/code.tar.gz")
+        print("code uploaded as a tarball")
+    ssh_cmd(host, port, f"mkdir -p {REMOTE}/work/data {REMOTE}/work/logs {REMOTE}/runs")
     if HF_TOKEN.is_file():
         # the destination directory does not exist on a fresh instance — create it
         # first, or scp fails with "dest open: No such file or directory"
@@ -395,7 +413,7 @@ def deploy(arm: dict, max_price: float = 0.85, disk: int | None = None,
            keep: bool = False, dry_run: bool = False, skip_train: bool = False,
            dataset: str = "khmer106k", exclude: tuple[int, ...] = (),
            image: str | None = None, retries: int = 3,
-           boot_timeout: int = 1200) -> dict:
+           boot_timeout: int = 1200, pinned_offer: int | None = None) -> dict:
     ds = DATASETS[dataset]
     disk = disk or ds["disk"]
     print(U.describe_arm(arm))
@@ -419,7 +437,12 @@ def deploy(arm: dict, max_price: float = 0.85, disk: int | None = None,
         print(f"\n=== attempt {attempt}/{retries} "
               f"({'excluding ' + str(failed) if failed else 'no exclusions'}) ===")
         try:
-            offer = search(max_price=max_price, exclude=tuple(failed))
+            if pinned_offer:
+                offer = json.loads(vast("show instance", str(pinned_offer), "--raw"))
+                offer = offer[0] if isinstance(offer, list) else offer
+                print(f"pinned offer {pinned_offer}")
+            else:
+                offer = search(max_price=max_price, exclude=tuple(failed))
             iid = create(offer["id"], f"crpucocr-{arm['name']}", disk=disk,
                          price=offer.get("dph_total"), image=image)
         except SystemExit as e:

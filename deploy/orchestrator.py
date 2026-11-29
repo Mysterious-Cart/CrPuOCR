@@ -84,6 +84,8 @@ def main(argv=None) -> int:
                         choices=["khmer106k", "khmer1p5m"],
                         help="corpus profile: which HF repo the host downloads")
 
+    p_vast.add_argument("--offer", type=int, default=None,
+                        help="pin a specific offer id instead of searching by price")
     p_vast.add_argument("--exclude-machine", type=int, nargs="*", default=[],
                         help="machine ids to avoid (a host that stalls in 'created')")
     p_vast.add_argument("--image", default=None,
@@ -115,7 +117,8 @@ def main(argv=None) -> int:
         arm = resolve_arm(args)
         V.deploy(arm, max_price=args.max_price, disk=args.disk, keep=args.keep,
                  dry_run=args.dry_run, skip_train=args.skip_train, dataset=args.dataset,
-                 exclude=tuple(args.exclude_machine), image=args.image)
+                 exclude=tuple(args.exclude_machine), image=args.image,
+                 pinned_offer=args.offer)
         return 0
 
     if args.cmd == "status":
