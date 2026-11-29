@@ -130,3 +130,18 @@ fi
     --device cuda:0 --out-dir "runs/$RUN_NAME" \
     --seed 1234 --optimizer adamw --weight-decay 0.05 --patch-size 16 \
     --val-decode-lines 40 --ckpt-every-steps 300 "${INIT[@]}" "${RESUME[@]}"
+
+# ---- collect the artefacts -------------------------------------------------
+# Without this the run dies with the instance: last/best/final.pth live only on the
+# rental's disk. Publishing goes to the same private HF repo the checkpoint came from,
+# so the next box can resume from it. HF_PUBLISH=0 skips the upload.
+log "done"
+ls -lh "runs/$RUN_NAME"/*.pth 2>/dev/null || echo "WARNING: no .pth artefacts found"
+if [ "${HF_PUBLISH:-1}" = "1" ]; then
+    log "publishing to $HF_CKPT"
+    "$PY" deploy/publish_checkpoints.py --run "runs/$RUN_NAME" --repo "$HF_CKPT" || {
+        echo "publish FAILED — pull the files before destroying the instance:"
+        echo "  scp -P <PORT> root@<HOST>:$WORK/runs/$RUN_NAME/final.pth ./"
+    }
+fi
+
